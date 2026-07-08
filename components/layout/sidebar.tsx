@@ -115,6 +115,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/dashboard/compliance",  label: "Compliance Calendar", icon: CalendarCheck, permKey: "view_compliance" },
       { href: "/dashboard/tasks",       label: "Task Management",      icon: CheckSquare,   permKey: "manage_tasks" },
       { href: "/dashboard/design-os",   label: "Design OS",            icon: Palette,       permKey: null },
+      { href: "/dashboard/scores",      label: "Designer Scores",      icon: Trophy,        permKey: null },
       { href: "/dashboard/alerts",      label: "Alerts",               icon: Bell,          permKey: "view_alerts" },
       { href: "/dashboard/review",      label: "Review Engine",        icon: FileText,      permKey: "view_review" },
     ],
