@@ -21,6 +21,8 @@ export type TaskStatus =
   | "final_approved"
   | "rejected";
 
+export type ReviewMode = "standard" | "team";
+
 export type DesignTask = {
   id: string;
   title: string;
@@ -35,6 +37,7 @@ export type DesignTask = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  review_mode: ReviewMode;
   latest_submission?: DesignSubmission | null;
 };
 
@@ -69,11 +72,17 @@ async function getDb() {
   return (await createClient()) as any;
 }
 
-// ── Create a new task (management only) ──
+const MANAGEMENT_ROLES = ["ceo", "cfo", "coo"];
+
+// ── Create a new task ──
 export async function createDesignTask(formData: FormData) {
   const db = await getDb();
   const { data: { user } } = await db.auth.getUser();
   if (!user) throw new Error("Not authenticated");
+
+  // Determine review flow: management roles → 2-step standard; team/others → 1-step team
+  const { data: profile } = await db.from("users").select("role").eq("id", user.id).single();
+  const review_mode: ReviewMode = MANAGEMENT_ROLES.includes(profile?.role ?? "") ? "standard" : "team";
 
   const { error } = await db.from("design_tasks").insert({
     title:         formData.get("title") as string,
@@ -86,6 +95,7 @@ export async function createDesignTask(formData: FormData) {
     reference_url: (formData.get("reference_url") as string) || null,
     notes:         (formData.get("notes") as string) || null,
     created_by:    user.id,
+    review_mode,
   });
 
   if (error) throw new Error(error.message);
@@ -294,4 +304,53 @@ export async function finalApproval(
 
   revalidatePath(`/dashboard/design-os/tasks/${sub2?.task_id}`);
   revalidatePath("/dashboard/design-os");
+}
+
+// ── Team direct approval (1-step, no further management review needed) ──
+export async function teamReview(
+  submissionId: string,
+  decision: "final_approved" | "needs_correction",
+  note: string
+) {
+  const db = await getDb();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) throw new Error("Not authenticated");
+
+  const { error } = await db
+    .from("design_submissions")
+    .update({
+      status:     decision,
+      final_note: note || null,
+      final_by:   user.id,
+      final_at:   new Date().toISOString(),
+      // Also populate reviewer fields so history is consistent
+      reviewer_note: decision === "needs_correction" ? (note || null) : null,
+      reviewed_by:   "team",
+      reviewed_at:   new Date().toISOString(),
+    })
+    .eq("id", submissionId);
+
+  if (error) throw new Error(error.message);
+
+  const { data } = await db
+    .from("design_submissions")
+    .select("task_id, submitted_by, design_tasks(title, assigned_to)")
+    .eq("id", submissionId)
+    .single();
+
+  const sub = data as { task_id: string; submitted_by: string; design_tasks: { title: string; assigned_to: string } } | null;
+
+  try {
+    const waConfig = await getWhatsAppConfig();
+    const designerPhone = DESIGNER_PHONES[sub?.submitted_by ?? ""] ?? "";
+    const taskTitle = sub?.design_tasks?.title ?? "";
+    const msg = decision === "final_approved"
+      ? `🎉 *Approved!*\n\n*Task:* ${taskTitle}\n\nYour design has been approved. Great work!`
+      : `↩ *Correction Required*\n\n*Task:* ${taskTitle}\n\n*Feedback:* ${note || "Please review and resubmit."}\n\nLogin to upload the corrected version.`;
+    if (designerPhone) await sendWhatsApp(waConfig, designerPhone, msg).catch(() => null);
+  } catch { /* optional */ }
+
+  revalidatePath(`/dashboard/design-os/tasks/${sub?.task_id}`);
+  revalidatePath("/dashboard/design-os");
+  revalidatePath("/dashboard/design-os/team-review");
 }

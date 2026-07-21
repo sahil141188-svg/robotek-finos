@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { reviewSubmission, finalApproval } from "@/app/actions/design-os";
+import { reviewSubmission, finalApproval, teamReview } from "@/app/actions/design-os";
 import { CheckCircle2, XCircle, MessageSquare } from "lucide-react";
 
 interface ReviewPanelProps {
   submissionId: string;
-  mode: "sarthak" | "management";
+  mode: "sarthak" | "management" | "team";
   taskId: string;
 }
 
@@ -21,6 +21,8 @@ export function ReviewPanel({ submissionId, mode, taskId }: ReviewPanelProps) {
       try {
         if (mode === "sarthak") {
           await reviewSubmission(submissionId, decision as "approved" | "needs_correction", note);
+        } else if (mode === "team") {
+          await teamReview(submissionId, decision as "final_approved" | "needs_correction", note);
         } else {
           await finalApproval(submissionId, decision as "final_approved" | "rejected", note);
         }
@@ -35,7 +37,7 @@ export function ReviewPanel({ submissionId, mode, taskId }: ReviewPanelProps) {
     const msgs: Record<string, string> = {
       approved:         "✓ Design approved — sent for final management approval",
       needs_correction: "↩ Correction requested — designer notified",
-      final_approved:   "✓ Final approval granted!",
+      final_approved:   "✓ Approved!",
       rejected:         "✗ Design rejected",
     };
     return (
@@ -45,17 +47,25 @@ export function ReviewPanel({ submissionId, mode, taskId }: ReviewPanelProps) {
     );
   }
 
+  const title = mode === "sarthak" ? "Review Design (Sarthak)"
+    : mode === "team" ? "Team Review"
+    : "Final Approval (Management)";
+
+  const placeholder = mode === "management"
+    ? "Add approval or rejection notes…"
+    : "Add feedback or correction notes…";
+
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
       <h3 className="font-semibold text-gray-900 flex items-center gap-2">
         <MessageSquare className="w-4 h-4 text-blue-600" />
-        {mode === "sarthak" ? "Review Design (Sarthak)" : "Final Approval (Management)"}
+        {title}
       </h3>
 
       <textarea
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder={mode === "sarthak" ? "Add feedback or correction notes…" : "Add approval or rejection notes…"}
+        placeholder={placeholder}
         rows={3}
         className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
@@ -67,6 +77,23 @@ export function ReviewPanel({ submissionId, mode, taskId }: ReviewPanelProps) {
           <>
             <button
               onClick={() => act("approved")}
+              disabled={isPending}
+              className="flex-1 flex items-center justify-center gap-2 bg-green-600 text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition-colors"
+            >
+              <CheckCircle2 className="w-4 h-4" /> Approve
+            </button>
+            <button
+              onClick={() => act("needs_correction")}
+              disabled={isPending}
+              className="flex-1 flex items-center justify-center gap-2 bg-red-600 text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-red-700 disabled:opacity-50 transition-colors"
+            >
+              <XCircle className="w-4 h-4" /> Needs Correction
+            </button>
+          </>
+        ) : mode === "team" ? (
+          <>
+            <button
+              onClick={() => act("final_approved")}
               disabled={isPending}
               className="flex-1 flex items-center justify-center gap-2 bg-green-600 text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-green-700 disabled:opacity-50 transition-colors"
             >
