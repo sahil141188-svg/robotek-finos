@@ -9,4 +9,5 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   ca:       "CA",
   designer: "Designer",
   reviewer: "Reviewer",
+  team:     "Team",
 };

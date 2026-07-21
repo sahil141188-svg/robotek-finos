@@ -10,6 +10,7 @@ import { getDesignTask } from "@/app/actions/design-os";
 import { requireAuth } from "@/lib/auth";
 import { SubmitDesignForm } from "@/components/design-os/submit-design-form";
 import { ReviewPanel } from "@/components/design-os/review-panel";
+import { type ReviewMode } from "@/app/actions/design-os";
 import {
   ArrowLeft, Clock, User, Tag, Calendar, FileText,
   Image, Video, File, CheckCircle2, XCircle, RefreshCw,
@@ -20,14 +21,17 @@ export const dynamic = "force-dynamic";
 
 type Status = "pending_review" | "approved" | "needs_correction" | "final_approved" | "rejected";
 
-const STATUS_CONFIG: Record<Status | "no_submission", { label: string; color: string; icon: React.ReactNode }> = {
-  pending_review:   { label: "Under Review by Sarthak",  color: "bg-amber-100 text-amber-700",  icon: <Hourglass className="w-4 h-4" /> },
-  approved:         { label: "Approved — Awaiting Final", color: "bg-blue-100 text-blue-700",    icon: <CheckCircle2 className="w-4 h-4" /> },
-  needs_correction: { label: "Needs Correction",         color: "bg-red-100 text-red-700",      icon: <RefreshCw className="w-4 h-4" /> },
-  final_approved:   { label: "Final Approved ✓",         color: "bg-green-100 text-green-700",  icon: <CheckCircle2 className="w-4 h-4" /> },
-  rejected:         { label: "Rejected",                 color: "bg-gray-100 text-gray-600",    icon: <XCircle className="w-4 h-4" /> },
-  no_submission:    { label: "Awaiting Designer Upload", color: "bg-purple-100 text-purple-700",icon: <AlertCircle className="w-4 h-4" /> },
-};
+function getStatusConfig(status: Status | "no_submission", reviewMode: ReviewMode) {
+  const isTeam = reviewMode === "team";
+  return {
+    pending_review:   { label: isTeam ? "Pending Team Review" : "Under Review by Sarthak", color: "bg-amber-100 text-amber-700",  icon: <Hourglass className="w-4 h-4" /> },
+    approved:         { label: "Approved — Awaiting Final",                                  color: "bg-blue-100 text-blue-700",    icon: <CheckCircle2 className="w-4 h-4" /> },
+    needs_correction: { label: "Needs Correction",                                           color: "bg-red-100 text-red-700",      icon: <RefreshCw className="w-4 h-4" /> },
+    final_approved:   { label: "Approved ✓",                                                 color: "bg-green-100 text-green-700",  icon: <CheckCircle2 className="w-4 h-4" /> },
+    rejected:         { label: "Rejected",                                                   color: "bg-gray-100 text-gray-600",    icon: <XCircle className="w-4 h-4" /> },
+    no_submission:    { label: "Awaiting Designer Upload",                                   color: "bg-purple-100 text-purple-700",icon: <AlertCircle className="w-4 h-4" /> },
+  }[status];
+}
 
 function fileIcon(type: string | null) {
   if (type === "image") return <Image className="w-4 h-4 text-blue-500" />;
@@ -64,13 +68,15 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
 
   const latest = submissions[0] ?? null;
   const latestStatus: Status | "no_submission" = latest?.status ?? "no_submission";
-  const statusCfg = STATUS_CONFIG[latestStatus];
+  const reviewMode: ReviewMode = (task.review_mode as ReviewMode) ?? "standard";
+  const statusCfg = getStatusConfig(latestStatus, reviewMode);
   const nextRound = (latest?.round ?? 0) + 1;
 
   // Determine what action panels to show
   const showDesignerUpload = !latest || latest.status === "needs_correction";
-  const showSarthakReview  = latest?.status === "pending_review";
-  const showFinalApproval  = latest?.status === "approved";
+  const showSarthakReview  = reviewMode === "standard" && latest?.status === "pending_review";
+  const showFinalApproval  = reviewMode === "standard" && latest?.status === "approved";
+  const showTeamReview     = reviewMode === "team"     && latest?.status === "pending_review";
 
   const priorityColor: Record<string, string> = {
     low: "text-gray-500", medium: "text-blue-600", high: "text-orange-600", urgent: "text-red-600",
@@ -137,13 +143,18 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
         <div className="bg-white rounded-xl border border-gray-200 p-4">
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Current Step</p>
           <div className="flex gap-1 items-center flex-wrap text-xs">
-            {[
+            {(reviewMode === "team" ? [
+              { step: "Task Assigned", done: true },
+              { step: "Design Made",   done: !!latest },
+              { step: "Team Review",   done: latest && latest.status !== "pending_review" },
+              { step: "Approved",      done: latest?.status === "final_approved" },
+            ] : [
               { step: "Task Assigned", done: true },
               { step: "Design Made", done: !!latest },
               { step: "Sarthak Review", done: latest && latest.status !== "pending_review" },
               { step: "Share for Final", done: latest?.status === "approved" || latest?.status === "final_approved" },
               { step: "Final Approval", done: latest?.status === "final_approved" },
-            ].map((s, i, arr) => (
+            ]).map((s, i, arr) => (
               <div key={i} className="flex items-center gap-1">
                 <div className={`px-2.5 py-1 rounded-lg font-medium ${
                   s.done ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"
@@ -164,7 +175,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
             </p>
             {latest?.reviewer_note && (
               <div className="mb-3 bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700">
-                <span className="font-semibold">Sarthak's feedback: </span>{latest.reviewer_note}
+                <span className="font-semibold">{reviewMode === "team" ? "Team feedback: " : "Sarthak's feedback: "}</span>{latest.reviewer_note}
               </div>
             )}
             <div className="grid sm:grid-cols-2 gap-3">
@@ -189,6 +200,13 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
           <div>
             <p className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">Step 5: Final Management Approval</p>
             <ReviewPanel submissionId={latest!.id} mode="management" taskId={id} />
+          </div>
+        )}
+
+        {showTeamReview && (
+          <div>
+            <p className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">Step 3: Team Review</p>
+            <ReviewPanel submissionId={latest!.id} mode="team" taskId={id} />
           </div>
         )}
 
